@@ -7,18 +7,23 @@ import {
   deleteProduct
 } from "../controllers/products.controller.js";
 
+import {
+  requireAuth,
+  requireRole,
+} from "../middlewares/auth.middleware.js";
+
 const router = Router();
 
 // Consultar productos
 router.get("/", getProducts);
 
 // Registrar producto
-router.post("/", createProduct);
+router.post("/", requireAuth, requireRole("admin"), createProduct);
 
 // Editar producto
-router.put("/:id", updateProduct);
+router.put("/:id", requireAuth, requireRole("admin"), updateProduct);
 
 // Eliminar producto
-router.delete("/:id", deleteProduct);
+router.delete("/:id", requireAuth, requireRole("admin"), deleteProduct);
 
 export default router;
