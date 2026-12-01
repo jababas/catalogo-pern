@@ -3,13 +3,16 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
+import cookieParser from "cookie-parser";
 
 import productsRoutes from "./routes/products.routes.js";
+import authRoutes from "./routes/auth.routes.js";
 
 const app = express();
 
 // Middlewares
 app.use(express.json());
+app.use(cookieParser());
 app.use(cors({ origin: process.env.CLIENT_ORIGIN }));
 app.use(helmet());
 app.use(morgan("dev"));
@@ -23,6 +26,9 @@ app.get("/", (req, res) => {
 
 // Rutas del catálogo
 app.use("/api/products", productsRoutes);
+
+//Ruta para el login
+app.use("/api/auth", authRoutes);
 
 const PORT = process.env.PORT || 3000;
 
