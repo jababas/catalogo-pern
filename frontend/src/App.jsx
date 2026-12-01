@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
 
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL
+  baseURL: import.meta.env.VITE_API_URL,
+  withCredentials: true
 });
 
 export default function App() {
@@ -19,6 +21,72 @@ export default function App() {
   const [saving, setSaving] = useState(false);
 
   const [editingId, setEditingId] = useState(null);
+
+// Estados de autenticación
+const [email, setEmail] = useState("");
+const [password, setPassword] = useState("");
+const [user, setUser] = useState(null);
+const [checkingSession, setCheckingSession] = useState(true);
+
+const [loginMessage, setLoginMessage] = useState("");
+const [loggingIn, setLoggingIn] = useState(false);
+
+// Comprobar si el usuario es administrador
+const isAdmin = user?.role === "admin";
+
+const handleLogin = async (e) => {
+  e.preventDefault();
+
+  setLoginMessage("");
+  setLoggingIn(true);
+
+  try {
+    const response = await api.post("/auth/login", {
+      email: email.trim(),
+      password
+    });
+
+    setUser(response.data.user);
+    setLoginMessage("Inicio de sesión exitoso");
+
+    setPassword("");
+  } catch (error) {
+    const message = error.response?.data?.message;
+
+    setLoginMessage(
+      message || "No se pudo iniciar sesión. Inténtalo nuevamente."
+    );
+  } finally {
+    setLoggingIn(false);
+  }
+};
+
+const handleLogout = async () => {
+  setLoginMessage("");
+
+  try {
+    await api.post("/auth/logout");
+
+    setUser(null);
+    setEmail("");
+    setPassword("");
+
+    // Limpiar cualquier edición pendiente
+    setEditingId(null);
+    setName("");
+    setPrice("");
+    setImage("");
+
+    setMessage("");
+    setLoginMessage("Sesión cerrada correctamente");
+  } catch (error) {
+    const message = error.response?.data?.message;
+
+    setLoginMessage(
+      message || "No se pudo cerrar la sesión. Inténtalo nuevamente."
+    );
+  }
+};
 
   // Consultar productos
   const loadProducts = async () => {
@@ -53,6 +121,35 @@ export default function App() {
     behavior: "smooth"
   });
 };
+
+
+useEffect(() => {
+  let active = true;
+
+  const checkSession = async () => {
+    try {
+      const response = await api.get("/auth/me");
+
+      if (active) {
+        setUser(response.data.user);
+      }
+    } catch {
+      if (active) {
+        setUser(null);
+      }
+    } finally {
+      if (active) {
+        setCheckingSession(false);
+      }
+    }
+  };
+
+  checkSession();
+
+  return () => {
+    active = false;
+  };
+}, []);
 
 
 const handleCancel = () => {
@@ -138,7 +235,65 @@ const handleCancel = () => {
   return (
     <main style={{ padding: 20 }}>
       <h1>Catálogo de productos</h1>
+      
+      <section style={{ marginBottom: 30 }}>
+  {checkingSession ? (
+  <p>Comprobando sesión...</p>
+) : user ? (
+  <div>
+    <p>
+      Sesión iniciada como: <strong>{user.email}</strong>
+      {" "}({user.role})
+    </p>
 
+    <button
+      type="button"
+      onClick={handleLogout}
+    >
+      Cerrar sesión
+    </button>
+  </div>
+) : (
+    <>
+      <h2>Iniciar sesión</h2>
+
+      <form
+        onSubmit={handleLogin}
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 10,
+          maxWidth: 350
+        }}
+      >
+        <input
+          type="email"
+          placeholder="Correo electrónico"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          required
+        />
+
+        <input
+          type="password"
+          placeholder="Contraseña"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          required
+        />
+
+        <button type="submit" disabled={loggingIn}>
+          {loggingIn ? "Ingresando..." : "Iniciar sesión"}
+        </button>
+      </form>
+    </>
+  )}
+
+  {loginMessage && <p role="status">{loginMessage}</p>}
+</section>
+
+{isAdmin && (
+  <>
       <h2> {editingId !== null ? "Editar producto" : "Registrar producto"} </h2>
 
       <form
@@ -200,6 +355,9 @@ const handleCancel = () => {
 
       </form>
 
+        </>
+)}
+
       {message && <p>{message}</p>}
 
       <h2>Productos disponibles</h2>
@@ -239,25 +397,28 @@ const handleCancel = () => {
               <p>
                 ${Number(product.price).toFixed(2)}
               </p>
+{isAdmin && (
+  <>
+    <button
+      type="button"
+      onClick={() => handleEdit(product)}
+    >
+      Editar
+    </button>
 
-              <button
-                type="button"
-                onClick={() => handleEdit(product)}
-              >
-                Editar
-              </button>
-              
-              <button
-                type="button"
-                onClick={() => handleDelete(product)}
-                style={{
-                  marginLeft: 10,
-                  backgroundColor: "#dc3545",
-                  color: "white"
-                }}
-              >
-                Eliminar
-              </button>
+    <button
+      type="button"
+      onClick={() => handleDelete(product)}
+      style={{
+        marginLeft: 10,
+        backgroundColor: "#dc3545",
+        color: "white"
+      }}
+    >
+      Eliminar
+    </button>
+  </>
+)}
             </article>
           ))}
         </div>
