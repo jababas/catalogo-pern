@@ -4,7 +4,7 @@ import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
 import cookieParser from "cookie-parser";
-
+import { requireTrustedOrigin } from "./middlewares/csrf.middleware.js";
 import productsRoutes from "./routes/products.routes.js";
 import authRoutes from "./routes/auth.routes.js";
 
@@ -26,6 +26,10 @@ app.get("/", (req, res) => {
     message: "Servidor del catálogo PERN funcionando"
   });
 });
+
+
+//Ruta para soliciturs que modifican info
+app.use(requireTrustedOrigin);
 
 // Rutas del catálogo
 app.use("/api/products", productsRoutes);
