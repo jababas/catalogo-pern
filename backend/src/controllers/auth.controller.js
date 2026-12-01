@@ -2,6 +2,7 @@
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { neon } from "@neondatabase/serverless";
+import { randomUUID } from "node:crypto";
 
 const sql = neon(process.env.DATABASE_URL);
 
@@ -41,11 +42,38 @@ export async function login(req, res) {
       throw new Error("JWT_SECRET no está configurado");
     }
 
-    const token = jwt.sign(
-      { id: user.id, role: user.role },
-      process.env.JWT_SECRET,
-      { expiresIn: "1h", algorithm: "HS256" }
-    );
+    
+if (!process.env.JWT_SECRET) {
+  throw new Error("JWT_SECRET no está configurado");
+}
+
+// Crear un identificador único para la sesión
+const sessionId = randomUUID();
+
+// Registrar la sesión en Neon
+await sql`
+  INSERT INTO user_sessions (id, user_id, expires_at)
+  VALUES (
+    ${sessionId},
+    ${user.id},
+    NOW() + INTERVAL '1 hour'
+  )
+`;
+
+// Crear JWT vinculado a la sesión
+const token = jwt.sign(
+  {
+    id: user.id,
+    sid: sessionId,
+    role: user.role
+  },
+  process.env.JWT_SECRET,
+  {
+    expiresIn: "1h",
+    algorithm: "HS256"
+  }
+);
+
 
     const isProduction = process.env.NODE_ENV === "production";
 
@@ -101,20 +129,39 @@ export async function getCurrentUser(req, res) {
   }
 }
 
-export function logout(req, res) {
-  const isProduction = process.env.NODE_ENV === "production";
 
-  res.clearCookie("auth_token", {
-    httpOnly: true,
-    secure: isProduction,
-    sameSite: isProduction ? "none" : "lax",
-    path: "/",
-  });
+export async function logout(req, res) {
+  try {
+    // Revocar la sesión actual en Neon
+    await sql`
+      UPDATE user_sessions
+      SET revoked_at = NOW()
+      WHERE id = ${req.user.sessionId}
+        AND user_id = ${req.user.id}
+        AND revoked_at IS NULL
+    `;
 
-  return res.status(200).json({
-    message: "Sesión cerrada correctamente",
-  });
+    const isProduction = process.env.NODE_ENV === "production";
+
+    res.clearCookie("auth_token", {
+      httpOnly: true,
+      secure: isProduction,
+      sameSite: isProduction ? "none" : "lax",
+      path: "/"
+    });
+
+    return res.status(200).json({
+      message: "Sesión cerrada correctamente"
+    });
+  } catch (error) {
+    console.error("Error al cerrar sesión:", error.message);
+
+    return res.status(500).json({
+      message: "No se pudo cerrar la sesión. Inténtalo nuevamente."
+    });
+  }
 }
+
 
 
 

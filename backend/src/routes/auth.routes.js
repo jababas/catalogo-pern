@@ -14,7 +14,7 @@ const router = Router();
 
 router.post("/login", loginLimiter, login);
 router.get("/me", requireAuth, getCurrentUser);
-router.post("/logout", logout);
+router.post("/logout", requireAuth, logout);
 
 export default router;
 
