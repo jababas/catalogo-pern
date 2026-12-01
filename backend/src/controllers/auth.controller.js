@@ -73,3 +73,48 @@ export async function login(req, res) {
     });
   }
 }
+
+export async function getCurrentUser(req, res) {
+  try {
+    const users = await sql`
+      SELECT id, email, role
+      FROM users
+      WHERE id = ${req.user.id}
+      LIMIT 1
+    `;
+
+    if (users.length === 0) {
+      return res.status(401).json({
+        message: "Tu sesión ya no es válida",
+      });
+    }
+
+    return res.status(200).json({
+      user: users[0],
+    });
+  } catch (error) {
+    console.error("Error al consultar sesión:", error.message);
+
+    return res.status(500).json({
+      message: "No se pudo consultar la sesión",
+    });
+  }
+}
+
+export function logout(req, res) {
+  const isProduction = process.env.NODE_ENV === "production";
+
+  res.clearCookie("auth_token", {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: isProduction ? "none" : "lax",
+    path: "/",
+  });
+
+  return res.status(200).json({
+    message: "Sesión cerrada correctamente",
+  });
+}
+
+
+
