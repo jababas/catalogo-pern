@@ -12,6 +12,11 @@ import authRoutes from "./routes/auth.routes.js";
 
 const app = express();
 
+// Configuración del proxy inverso de Render
+if (process.env.NODE_ENV === "production") {
+  app.set("trust proxy", 1);
+}
+
 // Middlewares
 app.use(express.json());
 app.use(cookieParser());
