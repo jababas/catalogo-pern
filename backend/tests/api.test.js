@@ -1,9 +1,15 @@
+
 import { PgDialect } from "drizzle-orm/pg-core";
 import { jest, beforeEach, describe, test, expect } from "@jest/globals";
 import request from "supertest";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import { randomUUID } from "node:crypto";
+import {
+  products as productsTable,
+  users as usersTable,
+  userSessions as userSessionsTable
+} from "../src/db/schema.js";
 
 // Entorno de pruebas: no se utiliza la base de datos real de Neon
 process.env.NODE_ENV = "test";
@@ -155,66 +161,197 @@ const sqlMock = jest.fn(async (parts, ...values) => {
 
 
 // Simulación de la consulta SELECT de Drizzle
-const dbSelectMock = jest.fn(() => ({
-  from: () => ({
-    orderBy: async () =>
-      [...products].sort((a, b) => b.id - a.id)
-  })
-}));
+
+// Simulación de SELECT con Drizzle
+
+
 
 
 // Simulación de INSERT utilizando Drizzle ORM
-const dbInsertMock = jest.fn(() => ({
-  values: ({ name, price, image }) => ({
+
+// Simulación de INSERT con Drizzle ORM
+
+
+
+const dbSelectMock = jest.fn(() => ({
+  from: (table) => ({
+
+
+// HU01: Consultar productos
+orderBy: async () => {
+if (table !== productsTable) {
+throw new Error("Tabla no simulada en SELECT");
+}
+
+return [...products].sort(
+(a, b) => b.id - a.id
+);
+},
+
+// INV01: Consultar usuarios o sesiones
+where: (condition) => ({
+limit: async (max) => {
+const query = pgDialect.sqlToQuery(condition);
+
+// Consultas de la tabla users
+if (table === usersTable) {
+const value = query.params[0];
+
+const matchingUsers =
+typeof value === "number"
+? users.filter((u) => u.id === value)
+: users.filter((u) => u.email === value);
+
+return matchingUsers
+.slice(0, max)
+.map((user) => {
+if (typeof value === "number") {
+return {
+id: user.id,
+email: user.email,
+role: user.role
+};
+}
+
+return {
+id: user.id,
+email: user.email,
+password_hash: user.password_hash,
+role: user.role
+};
+});
+}
+
+// Consultas de la tabla user_sessions
+if (table === userSessionsTable) {
+const [sessionId, userId] = query.params;
+
+return sessions
+.filter(
+(session) =>
+session.id === sessionId &&
+session.user_id === Number(userId) &&
+!session.revoked &&
+session.expires_at > Date.now()
+)
+.slice(0, max)
+.map((session) => ({
+id: session.id
+}));
+}
+
+throw new Error("Tabla no simulada en SELECT");
+}
+})
+})
+}));
+
+
+
+
+/**
+ * Simulación de INSERT utilizando Drizzle ORM.
+ *
+ * HU02: registra productos.
+ * INV01: registra sesiones de usuario.
+ */
+const dbInsertMock = jest.fn((table) => ({
+  values: (data) => ({
     returning: async () => {
-      const product = {
-        id: nextId++,
-        name,
-        price: Number(price).toFixed(2),
-        image
-      };
 
-      products.push(product);
+      // HU02: Registrar un producto
+      if (table === productsTable) {
+        const product = {
+          id: nextId++,
+          name: data.name,
+          price: Number(data.price).toFixed(2),
+          image: data.image
+        };
 
-      return [{ ...product }];
+        products.push(product);
+
+        return [{ ...product }];
+      }
+
+      // INV01: Registrar una sesión de usuario
+      if (table === userSessionsTable) {
+        const session = {
+          id: data.id,
+          user_id: Number(data.userId),
+          revoked: false,
+          expires_at: data.expiresAt.getTime()
+        };
+
+        sessions.push(session);
+
+        return [{ id: session.id }];
+      }
+
+      throw new Error("Tabla no simulada en INSERT");
     }
   })
 }));
 
 
+
+
+
 // Simulación de UPDATE con Drizzle
 const pgDialect = new PgDialect();
 
-const dbUpdateMock = jest.fn(() => ({
-  set: ({ name, price, image }) => ({
+
+// Simulación de UPDATE con Drizzle ORM
+const dbUpdateMock = jest.fn((table) => ({
+  set: (data) => ({
     where: (condition) => ({
       returning: async () => {
-
-        // Obtener el ID de la condición WHERE
         const query = pgDialect.sqlToQuery(condition);
-        const id = Number(query.params[0]);
 
-        // Buscar el producto simulado
-        const product = products.find(
-          (p) => p.id === id
-        );
+        // HU03: Actualizar productos
+        if (table === productsTable) {
+          const id = Number(query.params[0]);
 
-        // Si no existe, devolver arreglo vacío
-        if (!product) return [];
+          const product = products.find(
+            (p) => p.id === id
+          );
 
-        // Actualizar los datos simulados
-        Object.assign(product, {
-          name,
-          price: Number(price).toFixed(2),
-          image
-        });
+          if (!product) return [];
 
-        // Simular RETURNING
-        return [{ ...product }];
+          Object.assign(product, {
+            name: data.name,
+            price: Number(data.price).toFixed(2),
+            image: data.image
+          });
+
+          return [{ ...product }];
+        }
+
+        // INV01: Revocar una sesión
+        if (table === userSessionsTable) {
+          const sessionId = query.params[0];
+          const userId = Number(query.params[1]);
+
+          const session = sessions.find(
+            (s) =>
+              s.id === sessionId &&
+              s.user_id === userId &&
+              !s.revoked
+          );
+
+          if (!session) return [];
+
+          // Marcar sesión como revocada
+          session.revoked = true;
+
+          return [{ id: session.id }];
+        }
+
+        throw new Error("Tabla no simulada en UPDATE");
       }
     })
   })
 }));
+
 
 
 // Simulación de DELETE con Drizzle ORM
@@ -423,6 +560,11 @@ describe("Autenticación", () => {
     expect(r.status).toBe(200);
     expect(r.body.user.role).toBe("admin");
     expect(r.headers["set-cookie"]?.[0]).toMatch(/HttpOnly/i);
+    expect(dbSelectMock).toHaveBeenCalledTimes(1);
+    expect(dbInsertMock).toHaveBeenCalledWith(userSessionsTable);
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0].user_id).toBe(10);
+    expect(sessions[0].expires_at).toBeGreaterThan(Date.now());
   });
 
   test("Contraseña incorrecta responde 401", async () => {
@@ -436,6 +578,7 @@ describe("Autenticación", () => {
 
     expect(r.status).toBe(401);
     expect(r.body.message).toBe("Credenciales incorrectas");
+    expect(dbInsertMock).not.toHaveBeenCalledWith(userSessionsTable);
   });
 
   test("Login sin contraseña responde 400", async () => {
@@ -456,6 +599,9 @@ describe("Autenticación", () => {
 
     expect(r.status).toBe(200);
     expect(r.body.user.email).toBe("admin@example.com");
+    expect(r.body.user.role).toBe("admin");
+    expect(r.body.user.password_hash).toBeUndefined();
+    expect(dbSelectMock).toHaveBeenCalledTimes(3);
   });
 
   test("GET /auth/me sin sesión devuelve 401", async () => {
@@ -472,6 +618,8 @@ describe("Autenticación", () => {
 
     expect(r.status).toBe(200);
     expect(r.headers["set-cookie"]?.[0]).toMatch(/auth_token=;/);
+    expect(dbUpdateMock).toHaveBeenCalledWith(userSessionsTable);
+    expect(sessions[0].revoked).toBe(true);
   });
 });
 

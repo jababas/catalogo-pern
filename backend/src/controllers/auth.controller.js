@@ -1,10 +1,15 @@
 
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { neon } from "@neondatabase/serverless";
 import { randomUUID } from "node:crypto";
+import { db } from "../db.js";
+import { eq, and, isNull } from "drizzle-orm";
+import {
+  users as usersTable,
+  userSessions as userSessionsTable
+} from "../db/schema.js";
 
-const sql = neon(process.env.DATABASE_URL);
+
 
 export async function login(req, res) {
   try {
@@ -23,12 +28,18 @@ export async function login(req, res) {
 
     const normalizedEmail = email.trim().toLowerCase();
 
-    const users = await sql`
-      SELECT id, email, password_hash, role
-      FROM users
-      WHERE email = ${normalizedEmail}
-      LIMIT 1
-    `;
+    
+const users = await db
+  .select({
+    id: usersTable.id,
+    email: usersTable.email,
+    password_hash: usersTable.passwordHash,
+    role: usersTable.role
+  })
+  .from(usersTable)
+  .where(eq(usersTable.email, normalizedEmail))
+  .limit(1);
+
 
     const user = users[0];
 
@@ -48,17 +59,24 @@ if (!process.env.JWT_SECRET) {
 }
 
 // Crear un identificador único para la sesión
+
 const sessionId = randomUUID();
 
-// Registrar la sesión en Neon
-await sql`
-  INSERT INTO user_sessions (id, user_id, expires_at)
-  VALUES (
-    ${sessionId},
-    ${user.id},
-    NOW() + INTERVAL '1 hour'
-  )
-`;
+// La sesión tendrá una duración de una hora
+const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+
+// Registrar sesión mediante Drizzle ORM
+await db
+  .insert(userSessionsTable)
+  .values({
+    id: sessionId,
+    userId: user.id,
+    expiresAt
+  })
+  .returning({
+    id: userSessionsTable.id
+  });
+
 
 // Crear JWT vinculado a la sesión
 const token = jwt.sign(
@@ -104,12 +122,17 @@ const token = jwt.sign(
 
 export async function getCurrentUser(req, res) {
   try {
-    const users = await sql`
-      SELECT id, email, role
-      FROM users
-      WHERE id = ${req.user.id}
-      LIMIT 1
-    `;
+    
+const users = await db
+  .select({
+    id: usersTable.id,
+    email: usersTable.email,
+    role: usersTable.role
+  })
+  .from(usersTable)
+  .where(eq(usersTable.id, req.user.id))
+  .limit(1);
+
 
     if (users.length === 0) {
       return res.status(401).json({
@@ -133,13 +156,23 @@ export async function getCurrentUser(req, res) {
 export async function logout(req, res) {
   try {
     // Revocar la sesión actual en Neon
-    await sql`
-      UPDATE user_sessions
-      SET revoked_at = NOW()
-      WHERE id = ${req.user.sessionId}
-        AND user_id = ${req.user.id}
-        AND revoked_at IS NULL
-    `;
+    
+await db
+  .update(userSessionsTable)
+  .set({
+    revokedAt: new Date()
+  })
+  .where(
+    and(
+      eq(userSessionsTable.id, req.user.sessionId),
+      eq(userSessionsTable.userId, req.user.id),
+      isNull(userSessionsTable.revokedAt)
+    )
+  )
+  .returning({
+    id: userSessionsTable.id
+  });
+
 
     const isProduction = process.env.NODE_ENV === "production";
 

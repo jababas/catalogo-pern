@@ -12,9 +12,17 @@ jest.unstable_mockModule('../src/db.js', () => ({
   sql: fakeSql,
 
   // Simulación de Drizzle ORM
-  db: {
-    select: jest.fn()
-  }
+  
+db: {
+  select: () => ({
+    from: () => ({
+      where: () => ({
+        limit: async () => []
+      })
+    })
+  })
+}
+
 }));
 
 jest.unstable_mockModule('@neondatabase/serverless', () => ({ neon: () => fakeSql }));
