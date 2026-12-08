@@ -55,11 +55,22 @@ export const createProduct = async (req, res) => {
     const { name, price, image } = result.data;
 
     // Insertar el producto en PostgreSQL
-    const products = await sql`
-      INSERT INTO products (name, price, image)
-      VALUES (${name}, ${price}, ${image})
-      RETURNING id, name, price, image
-    `;
+    
+const products = await db
+  .insert(productsTable)
+  .values({
+    name,
+    price: String(price),
+    image
+  })
+  .returning({
+    id: productsTable.id,
+    name: productsTable.name,
+    price: productsTable.price,
+    image: productsTable.image
+  });
+
+
 
     // Responder con el producto registrado
     return res.status(201).json({

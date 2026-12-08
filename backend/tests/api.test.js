@@ -163,11 +163,32 @@ const dbSelectMock = jest.fn(() => ({
 }));
 
 
+// Simulación de INSERT utilizando Drizzle ORM
+const dbInsertMock = jest.fn(() => ({
+  values: ({ name, price, image }) => ({
+    returning: async () => {
+      const product = {
+        id: nextId++,
+        name,
+        price: Number(price).toFixed(2),
+        image
+      };
+
+      products.push(product);
+
+      return [{ ...product }];
+    }
+  })
+}));
+
+
+
 // Registrar mocks antes de importar Express
 jest.unstable_mockModule("../src/db.js", () => ({
   sql: sqlMock,
   db: {
-    select: dbSelectMock
+    select: dbSelectMock,
+    insert: dbInsertMock
   }
 }));
 
@@ -251,6 +272,7 @@ beforeEach(() => {
   sessions = [];
   sqlMock.mockClear();
   dbSelectMock.mockClear();
+  dbInsertMock.mockClear();
 });
 
 // PRUEBAS DE REVOCACIÓN
@@ -446,6 +468,7 @@ describe("CRUD administrativo", () => {
     expect(r.status).toBe(201);
     expect(r.body.data.name).toBe("Mouse");
     expect(products).toHaveLength(3);
+    expect(dbInsertMock).toHaveBeenCalledTimes(1);
   });
 
   test("POST con precio inválido devuelve 400", async () => {
@@ -460,6 +483,7 @@ describe("CRUD administrativo", () => {
 
     expect(r.status).toBe(400);
     expect(products).toHaveLength(2);
+    expect(dbInsertMock).not.toHaveBeenCalled();
   });
 
   test("PUT válido devuelve 200", async () => {
@@ -516,6 +540,7 @@ describe("CRUD administrativo", () => {
       .set("Cookie", admin());
 
     expect(r.status).toBe(400);
+
   });
 });
 
