@@ -217,6 +217,33 @@ const dbUpdateMock = jest.fn(() => ({
 }));
 
 
+// Simulación de DELETE con Drizzle ORM
+const dbDeleteMock = jest.fn(() => ({
+  where: (condition) => ({
+    returning: async () => {
+      // Recuperar el ID de la condición WHERE
+      const query = pgDialect.sqlToQuery(condition);
+      const id = Number(query.params[0]);
+
+      // Buscar el producto en los datos simulados
+      const index = products.findIndex(
+        (p) => p.id === id
+      );
+
+      // Si no existe, devolver un arreglo vacío
+      if (index === -1) return [];
+
+      // Eliminar el producto del arreglo simulado
+      const [deletedProduct] = products.splice(index, 1);
+
+      // Simular RETURNING id
+      return [{ id: deletedProduct.id }];
+    }
+  })
+}));
+
+
+
 
 
 // Registrar mocks antes de importar Express
@@ -225,7 +252,8 @@ jest.unstable_mockModule("../src/db.js", () => ({
   db: {
     select: dbSelectMock,
     insert: dbInsertMock,
-    update: dbUpdateMock
+    update: dbUpdateMock,
+    delete: dbDeleteMock
   }
 }));
 
@@ -311,6 +339,7 @@ beforeEach(() => {
   dbSelectMock.mockClear();
   dbInsertMock.mockClear();
   dbUpdateMock.mockClear();
+  dbDeleteMock.mockClear();
 });
 
 // PRUEBAS DE REVOCACIÓN
@@ -559,6 +588,7 @@ describe("CRUD administrativo", () => {
 
     expect(r.status).toBe(204);
     expect(r.text).toBe("");
+    expect(dbDeleteMock).toHaveBeenCalledTimes(1);
 
     expect(products.map((p) => p.id)).not.toContain(1);
   });
@@ -570,6 +600,7 @@ describe("CRUD administrativo", () => {
       .set("Cookie", admin());
 
     expect(r.status).toBe(404);
+    expect(dbDeleteMock).toHaveBeenCalledTimes(1);
   });
 
   test("DELETE con ID inválido devuelve 400", async () => {
@@ -579,6 +610,7 @@ describe("CRUD administrativo", () => {
       .set("Cookie", admin());
 
     expect(r.status).toBe(400);
+    expect(dbDeleteMock).not.toHaveBeenCalled();
 
   });
 });

@@ -1,5 +1,4 @@
-
-import { db, sql } from "../db.js";
+import { db } from "../db.js";
 import { desc, eq } from "drizzle-orm";
 import { products as productsTable } from "../db/schema.js";
 
@@ -178,11 +177,14 @@ export const deleteProduct = async (req, res) => {
     }
 
     // Eliminar el producto de PostgreSQL
-    const products = await sql`
-      DELETE FROM products
-      WHERE id = ${id}
-      RETURNING id
-    `;
+    
+const products = await db
+  .delete(productsTable)
+  .where(eq(productsTable.id, id))
+  .returning({
+    id: productsTable.id
+  });
+
 
     // Verificar si el producto existía
     if (products.length === 0) {
