@@ -1,4 +1,4 @@
-
+import { PgDialect } from "drizzle-orm/pg-core";
 import { jest, beforeEach, describe, test, expect } from "@jest/globals";
 import request from "supertest";
 import jwt from "jsonwebtoken";
@@ -182,13 +182,50 @@ const dbInsertMock = jest.fn(() => ({
 }));
 
 
+// Simulación de UPDATE con Drizzle
+const pgDialect = new PgDialect();
+
+const dbUpdateMock = jest.fn(() => ({
+  set: ({ name, price, image }) => ({
+    where: (condition) => ({
+      returning: async () => {
+
+        // Obtener el ID de la condición WHERE
+        const query = pgDialect.sqlToQuery(condition);
+        const id = Number(query.params[0]);
+
+        // Buscar el producto simulado
+        const product = products.find(
+          (p) => p.id === id
+        );
+
+        // Si no existe, devolver arreglo vacío
+        if (!product) return [];
+
+        // Actualizar los datos simulados
+        Object.assign(product, {
+          name,
+          price: Number(price).toFixed(2),
+          image
+        });
+
+        // Simular RETURNING
+        return [{ ...product }];
+      }
+    })
+  })
+}));
+
+
+
 
 // Registrar mocks antes de importar Express
 jest.unstable_mockModule("../src/db.js", () => ({
   sql: sqlMock,
   db: {
     select: dbSelectMock,
-    insert: dbInsertMock
+    insert: dbInsertMock,
+    update: dbUpdateMock
   }
 }));
 
@@ -273,6 +310,7 @@ beforeEach(() => {
   sqlMock.mockClear();
   dbSelectMock.mockClear();
   dbInsertMock.mockClear();
+  dbUpdateMock.mockClear();
 });
 
 // PRUEBAS DE REVOCACIÓN
@@ -497,7 +535,7 @@ describe("CRUD administrativo", () => {
       });
 
     expect(r.status).toBe(200);
-
+    expect(dbUpdateMock).toHaveBeenCalledTimes(1);
     expect(products.find((p) => p.id === 1).name)
       .toBe("Mouse actualizado");
   });
@@ -510,6 +548,7 @@ describe("CRUD administrativo", () => {
       .send(productData);
 
     expect(r.status).toBe(404);
+    expect(dbUpdateMock).toHaveBeenCalledTimes(1);
   });
 
   test("DELETE válido devuelve 204 sin cuerpo", async () => {

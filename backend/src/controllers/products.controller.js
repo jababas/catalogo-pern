@@ -1,10 +1,13 @@
+
 import { db, sql } from "../db.js";
-import { desc } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { products as productsTable } from "../db/schema.js";
+
 import {
   createProductSchema,
   updateProductSchema
 } from "../schemas/products.schema.js";
+
 
 // Obtener todos los productos de la base de datos
 
@@ -118,15 +121,22 @@ export const updateProduct = async (req, res) => {
     const { name, price, image } = result.data;
 
     // Actualizar producto en PostgreSQL
-    const products = await sql`
-      UPDATE products
-      SET
-        name = ${name},
-        price = ${price},
-        image = ${image}
-      WHERE id = ${id}
-      RETURNING id, name, price, image
-    `;
+   
+const products = await db
+  .update(productsTable)
+  .set({
+    name,
+    price: String(price),
+    image
+  })
+  .where(eq(productsTable.id, id))
+  .returning({
+    id: productsTable.id,
+    name: productsTable.name,
+    price: productsTable.price,
+    image: productsTable.image
+  });
+
 
     // Comprobar que el producto exista
     if (products.length === 0) {
