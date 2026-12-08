@@ -7,7 +7,16 @@ process.env.JWT_SECRET = 'clave-exclusiva-para-pruebas-automatizadas';
 process.env.DATABASE_URL = 'postgresql://fake:fake@localhost/pruebas';
 
 const fakeSql = jest.fn(async () => []);
-jest.unstable_mockModule('../src/db.js', () => ({ sql: fakeSql }));
+
+jest.unstable_mockModule('../src/db.js', () => ({
+  sql: fakeSql,
+
+  // Simulación de Drizzle ORM
+  db: {
+    select: jest.fn()
+  }
+}));
+
 jest.unstable_mockModule('@neondatabase/serverless', () => ({ neon: () => fakeSql }));
 const { default: app } = await import('../src/app.js');
 

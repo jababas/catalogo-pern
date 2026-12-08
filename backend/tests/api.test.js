@@ -153,9 +153,22 @@ const sqlMock = jest.fn(async (parts, ...values) => {
   throw new Error(`Consulta no simulada: ${query}`);
 });
 
+
+// Simulación de la consulta SELECT de Drizzle
+const dbSelectMock = jest.fn(() => ({
+  from: () => ({
+    orderBy: async () =>
+      [...products].sort((a, b) => b.id - a.id)
+  })
+}));
+
+
 // Registrar mocks antes de importar Express
 jest.unstable_mockModule("../src/db.js", () => ({
-  sql: sqlMock
+  sql: sqlMock,
+  db: {
+    select: dbSelectMock
+  }
 }));
 
 jest.unstable_mockModule("@neondatabase/serverless", () => ({
@@ -237,6 +250,7 @@ beforeEach(() => {
 
   sessions = [];
   sqlMock.mockClear();
+  dbSelectMock.mockClear();
 });
 
 // PRUEBAS DE REVOCACIÓN

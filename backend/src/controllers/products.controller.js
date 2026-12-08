@@ -1,19 +1,27 @@
-import { sql } from "../db.js";
+import { db, sql } from "../db.js";
+import { desc } from "drizzle-orm";
+import { products as productsTable } from "../db/schema.js";
 import {
   createProductSchema,
   updateProductSchema
 } from "../schemas/products.schema.js";
 
 // Obtener todos los productos de la base de datos
+
 export const getProducts = async (req, res) => {
   try {
-    const products = await sql`
-      SELECT id, name, price, image
-      FROM products
-      ORDER BY id DESC
-    `;
+    // HU01: consultar productos utilizando Drizzle ORM
+    const products = await db
+      .select({
+        id: productsTable.id,
+        name: productsTable.name,
+        price: productsTable.price,
+        image: productsTable.image
+      })
+      .from(productsTable)
+      .orderBy(desc(productsTable.id));
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: products
     });
@@ -21,12 +29,13 @@ export const getProducts = async (req, res) => {
   } catch (error) {
     console.error("Error al consultar productos:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: "Error interno del servidor"
     });
   }
 };
+
 
 // Registrar un producto nuevo
 export const createProduct = async (req, res) => {
