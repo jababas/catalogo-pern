@@ -1,8 +1,16 @@
-
+import { db } from "../db.js";
+import {
+  eq,
+  and,
+  isNull,
+  gt,
+  sql as drizzleSql
+} from "drizzle-orm";
+import {
+  users as usersTable,
+  userSessions as userSessionsTable
+} from "../db/schema.js";
 import jwt from "jsonwebtoken";
-import { neon } from "@neondatabase/serverless";
-
-const sql = neon(process.env.DATABASE_URL);
 
 export async function requireAuth(req, res, next) {
   const token = req.cookies?.auth_token;
@@ -43,12 +51,17 @@ export async function requireAuth(req, res, next) {
 
   // Después comprobar usuario y sesión en Neon
   try {
-    const users = await sql`
-      SELECT id, email, role
-      FROM users
-      WHERE id = ${decoded.id}
-      LIMIT 1
-    `;
+    
+const users = await db
+  .select({
+    id: usersTable.id,
+    email: usersTable.email,
+    role: usersTable.role
+  })
+  .from(usersTable)
+  .where(eq(usersTable.id, decoded.id))
+  .limit(1);
+
 
     if (users.length === 0) {
       return res.status(401).json({
@@ -56,15 +69,25 @@ export async function requireAuth(req, res, next) {
       });
     }
 
-    const sessions = await sql`
-      SELECT id
-      FROM user_sessions
-      WHERE id = ${decoded.sid}
-        AND user_id = ${decoded.id}
-        AND revoked_at IS NULL
-        AND expires_at > NOW()
-      LIMIT 1
-    `;
+    
+const sessions = await db
+  .select({
+    id: userSessionsTable.id
+  })
+  .from(userSessionsTable)
+  .where(
+    and(
+      eq(userSessionsTable.id, decoded.sid),
+      eq(userSessionsTable.userId, decoded.id),
+      isNull(userSessionsTable.revokedAt),
+      gt(
+        userSessionsTable.expiresAt,
+        drizzleSql`NOW()`
+      )
+    )
+  )
+  .limit(1);
+
 
     if (sessions.length === 0) {
       return res.status(401).json({

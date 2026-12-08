@@ -1,19 +1,29 @@
-import { sql } from "../db.js";
+import { db } from "../db.js";
+import { desc, eq } from "drizzle-orm";
+import { products as productsTable } from "../db/schema.js";
+
 import {
   createProductSchema,
   updateProductSchema
 } from "../schemas/products.schema.js";
 
+
 // Obtener todos los productos de la base de datos
+
 export const getProducts = async (req, res) => {
   try {
-    const products = await sql`
-      SELECT id, name, price, image
-      FROM products
-      ORDER BY id DESC
-    `;
+    // HU01: consultar productos utilizando Drizzle ORM
+    const products = await db
+      .select({
+        id: productsTable.id,
+        name: productsTable.name,
+        price: productsTable.price,
+        image: productsTable.image
+      })
+      .from(productsTable)
+      .orderBy(desc(productsTable.id));
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: products
     });
@@ -21,12 +31,13 @@ export const getProducts = async (req, res) => {
   } catch (error) {
     console.error("Error al consultar productos:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: "Error interno del servidor"
     });
   }
 };
+
 
 // Registrar un producto nuevo
 export const createProduct = async (req, res) => {
@@ -46,11 +57,22 @@ export const createProduct = async (req, res) => {
     const { name, price, image } = result.data;
 
     // Insertar el producto en PostgreSQL
-    const products = await sql`
-      INSERT INTO products (name, price, image)
-      VALUES (${name}, ${price}, ${image})
-      RETURNING id, name, price, image
-    `;
+    
+const products = await db
+  .insert(productsTable)
+  .values({
+    name,
+    price: String(price),
+    image
+  })
+  .returning({
+    id: productsTable.id,
+    name: productsTable.name,
+    price: productsTable.price,
+    image: productsTable.image
+  });
+
+
 
     // Responder con el producto registrado
     return res.status(201).json({
@@ -98,15 +120,22 @@ export const updateProduct = async (req, res) => {
     const { name, price, image } = result.data;
 
     // Actualizar producto en PostgreSQL
-    const products = await sql`
-      UPDATE products
-      SET
-        name = ${name},
-        price = ${price},
-        image = ${image}
-      WHERE id = ${id}
-      RETURNING id, name, price, image
-    `;
+   
+const products = await db
+  .update(productsTable)
+  .set({
+    name,
+    price: String(price),
+    image
+  })
+  .where(eq(productsTable.id, id))
+  .returning({
+    id: productsTable.id,
+    name: productsTable.name,
+    price: productsTable.price,
+    image: productsTable.image
+  });
+
 
     // Comprobar que el producto exista
     if (products.length === 0) {
@@ -148,11 +177,14 @@ export const deleteProduct = async (req, res) => {
     }
 
     // Eliminar el producto de PostgreSQL
-    const products = await sql`
-      DELETE FROM products
-      WHERE id = ${id}
-      RETURNING id
-    `;
+    
+const products = await db
+  .delete(productsTable)
+  .where(eq(productsTable.id, id))
+  .returning({
+    id: productsTable.id
+  });
+
 
     // Verificar si el producto existía
     if (products.length === 0) {

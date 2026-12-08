@@ -1,9 +1,15 @@
 
+import { PgDialect } from "drizzle-orm/pg-core";
 import { jest, beforeEach, describe, test, expect } from "@jest/globals";
 import request from "supertest";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import { randomUUID } from "node:crypto";
+import {
+  products as productsTable,
+  users as usersTable,
+  userSessions as userSessionsTable
+} from "../src/db/schema.js";
 
 // Entorno de pruebas: no se utiliza la base de datos real de Neon
 process.env.NODE_ENV = "test";
@@ -153,9 +159,239 @@ const sqlMock = jest.fn(async (parts, ...values) => {
   throw new Error(`Consulta no simulada: ${query}`);
 });
 
+
+// Simulación de la consulta SELECT de Drizzle
+
+// Simulación de SELECT con Drizzle
+
+
+
+
+// Simulación de INSERT utilizando Drizzle ORM
+
+// Simulación de INSERT con Drizzle ORM
+
+
+
+const dbSelectMock = jest.fn(() => ({
+  from: (table) => ({
+
+
+// HU01: Consultar productos
+orderBy: async () => {
+if (table !== productsTable) {
+throw new Error("Tabla no simulada en SELECT");
+}
+
+return [...products].sort(
+(a, b) => b.id - a.id
+);
+},
+
+// INV01: Consultar usuarios o sesiones
+where: (condition) => ({
+limit: async (max) => {
+const query = pgDialect.sqlToQuery(condition);
+
+// Consultas de la tabla users
+if (table === usersTable) {
+const value = query.params[0];
+
+const matchingUsers =
+typeof value === "number"
+? users.filter((u) => u.id === value)
+: users.filter((u) => u.email === value);
+
+return matchingUsers
+.slice(0, max)
+.map((user) => {
+if (typeof value === "number") {
+return {
+id: user.id,
+email: user.email,
+role: user.role
+};
+}
+
+return {
+id: user.id,
+email: user.email,
+password_hash: user.password_hash,
+role: user.role
+};
+});
+}
+
+// Consultas de la tabla user_sessions
+if (table === userSessionsTable) {
+const [sessionId, userId] = query.params;
+
+return sessions
+.filter(
+(session) =>
+session.id === sessionId &&
+session.user_id === Number(userId) &&
+!session.revoked &&
+session.expires_at > Date.now()
+)
+.slice(0, max)
+.map((session) => ({
+id: session.id
+}));
+}
+
+throw new Error("Tabla no simulada en SELECT");
+}
+})
+})
+}));
+
+
+
+
+/**
+ * Simulación de INSERT utilizando Drizzle ORM.
+ *
+ * HU02: registra productos.
+ * INV01: registra sesiones de usuario.
+ */
+const dbInsertMock = jest.fn((table) => ({
+  values: (data) => ({
+    returning: async () => {
+
+      // HU02: Registrar un producto
+      if (table === productsTable) {
+        const product = {
+          id: nextId++,
+          name: data.name,
+          price: Number(data.price).toFixed(2),
+          image: data.image
+        };
+
+        products.push(product);
+
+        return [{ ...product }];
+      }
+
+      // INV01: Registrar una sesión de usuario
+      if (table === userSessionsTable) {
+        const session = {
+          id: data.id,
+          user_id: Number(data.userId),
+          revoked: false,
+          expires_at: data.expiresAt.getTime()
+        };
+
+        sessions.push(session);
+
+        return [{ id: session.id }];
+      }
+
+      throw new Error("Tabla no simulada en INSERT");
+    }
+  })
+}));
+
+
+
+
+
+// Simulación de UPDATE con Drizzle
+const pgDialect = new PgDialect();
+
+
+// Simulación de UPDATE con Drizzle ORM
+const dbUpdateMock = jest.fn((table) => ({
+  set: (data) => ({
+    where: (condition) => ({
+      returning: async () => {
+        const query = pgDialect.sqlToQuery(condition);
+
+        // HU03: Actualizar productos
+        if (table === productsTable) {
+          const id = Number(query.params[0]);
+
+          const product = products.find(
+            (p) => p.id === id
+          );
+
+          if (!product) return [];
+
+          Object.assign(product, {
+            name: data.name,
+            price: Number(data.price).toFixed(2),
+            image: data.image
+          });
+
+          return [{ ...product }];
+        }
+
+        // INV01: Revocar una sesión
+        if (table === userSessionsTable) {
+          const sessionId = query.params[0];
+          const userId = Number(query.params[1]);
+
+          const session = sessions.find(
+            (s) =>
+              s.id === sessionId &&
+              s.user_id === userId &&
+              !s.revoked
+          );
+
+          if (!session) return [];
+
+          // Marcar sesión como revocada
+          session.revoked = true;
+
+          return [{ id: session.id }];
+        }
+
+        throw new Error("Tabla no simulada en UPDATE");
+      }
+    })
+  })
+}));
+
+
+
+// Simulación de DELETE con Drizzle ORM
+const dbDeleteMock = jest.fn(() => ({
+  where: (condition) => ({
+    returning: async () => {
+      // Recuperar el ID de la condición WHERE
+      const query = pgDialect.sqlToQuery(condition);
+      const id = Number(query.params[0]);
+
+      // Buscar el producto en los datos simulados
+      const index = products.findIndex(
+        (p) => p.id === id
+      );
+
+      // Si no existe, devolver un arreglo vacío
+      if (index === -1) return [];
+
+      // Eliminar el producto del arreglo simulado
+      const [deletedProduct] = products.splice(index, 1);
+
+      // Simular RETURNING id
+      return [{ id: deletedProduct.id }];
+    }
+  })
+}));
+
+
+
+
+
 // Registrar mocks antes de importar Express
 jest.unstable_mockModule("../src/db.js", () => ({
-  sql: sqlMock
+  sql: sqlMock,
+  db: {
+    select: dbSelectMock,
+    insert: dbInsertMock,
+    update: dbUpdateMock,
+    delete: dbDeleteMock
+  }
 }));
 
 jest.unstable_mockModule("@neondatabase/serverless", () => ({
@@ -237,6 +473,10 @@ beforeEach(() => {
 
   sessions = [];
   sqlMock.mockClear();
+  dbSelectMock.mockClear();
+  dbInsertMock.mockClear();
+  dbUpdateMock.mockClear();
+  dbDeleteMock.mockClear();
 });
 
 // PRUEBAS DE REVOCACIÓN
@@ -320,6 +560,11 @@ describe("Autenticación", () => {
     expect(r.status).toBe(200);
     expect(r.body.user.role).toBe("admin");
     expect(r.headers["set-cookie"]?.[0]).toMatch(/HttpOnly/i);
+    expect(dbSelectMock).toHaveBeenCalledTimes(1);
+    expect(dbInsertMock).toHaveBeenCalledWith(userSessionsTable);
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0].user_id).toBe(10);
+    expect(sessions[0].expires_at).toBeGreaterThan(Date.now());
   });
 
   test("Contraseña incorrecta responde 401", async () => {
@@ -333,6 +578,7 @@ describe("Autenticación", () => {
 
     expect(r.status).toBe(401);
     expect(r.body.message).toBe("Credenciales incorrectas");
+    expect(dbInsertMock).not.toHaveBeenCalledWith(userSessionsTable);
   });
 
   test("Login sin contraseña responde 400", async () => {
@@ -353,6 +599,9 @@ describe("Autenticación", () => {
 
     expect(r.status).toBe(200);
     expect(r.body.user.email).toBe("admin@example.com");
+    expect(r.body.user.role).toBe("admin");
+    expect(r.body.user.password_hash).toBeUndefined();
+    expect(dbSelectMock).toHaveBeenCalledTimes(3);
   });
 
   test("GET /auth/me sin sesión devuelve 401", async () => {
@@ -369,6 +618,8 @@ describe("Autenticación", () => {
 
     expect(r.status).toBe(200);
     expect(r.headers["set-cookie"]?.[0]).toMatch(/auth_token=;/);
+    expect(dbUpdateMock).toHaveBeenCalledWith(userSessionsTable);
+    expect(sessions[0].revoked).toBe(true);
   });
 });
 
@@ -432,6 +683,7 @@ describe("CRUD administrativo", () => {
     expect(r.status).toBe(201);
     expect(r.body.data.name).toBe("Mouse");
     expect(products).toHaveLength(3);
+    expect(dbInsertMock).toHaveBeenCalledTimes(1);
   });
 
   test("POST con precio inválido devuelve 400", async () => {
@@ -446,6 +698,7 @@ describe("CRUD administrativo", () => {
 
     expect(r.status).toBe(400);
     expect(products).toHaveLength(2);
+    expect(dbInsertMock).not.toHaveBeenCalled();
   });
 
   test("PUT válido devuelve 200", async () => {
@@ -459,7 +712,7 @@ describe("CRUD administrativo", () => {
       });
 
     expect(r.status).toBe(200);
-
+    expect(dbUpdateMock).toHaveBeenCalledTimes(1);
     expect(products.find((p) => p.id === 1).name)
       .toBe("Mouse actualizado");
   });
@@ -472,6 +725,7 @@ describe("CRUD administrativo", () => {
       .send(productData);
 
     expect(r.status).toBe(404);
+    expect(dbUpdateMock).toHaveBeenCalledTimes(1);
   });
 
   test("DELETE válido devuelve 204 sin cuerpo", async () => {
@@ -482,6 +736,7 @@ describe("CRUD administrativo", () => {
 
     expect(r.status).toBe(204);
     expect(r.text).toBe("");
+    expect(dbDeleteMock).toHaveBeenCalledTimes(1);
 
     expect(products.map((p) => p.id)).not.toContain(1);
   });
@@ -493,6 +748,7 @@ describe("CRUD administrativo", () => {
       .set("Cookie", admin());
 
     expect(r.status).toBe(404);
+    expect(dbDeleteMock).toHaveBeenCalledTimes(1);
   });
 
   test("DELETE con ID inválido devuelve 400", async () => {
@@ -502,6 +758,8 @@ describe("CRUD administrativo", () => {
       .set("Cookie", admin());
 
     expect(r.status).toBe(400);
+    expect(dbDeleteMock).not.toHaveBeenCalled();
+
   });
 });
 
